@@ -1,0 +1,125 @@
+groups:
+
+  - name: service-availability
+    rules:
+      - alert: SpringServiceDown
+        expr: up{job="mysawit-spring-services"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Spring service is DOWN"
+          description: "{{ $labels.instance }} tidak bisa diakses lebih dari 1 menit."
+
+      - alert: NodeExporterDown
+        expr: up{job="backend-node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node Exporter tidak bisa diakses"
+
+      - alert: CadvisorDown
+        expr: up{job="backend-cadvisor"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cAdvisor tidak bisa diakses"
+
+  - name: http-traffic
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum by (service) (rate(http_server_requests_seconds_count{job="mysawit-spring-services",status=~"5.."}[5m]))
+            /
+            sum by (service) (rate(http_server_requests_seconds_count{job="mysawit-spring-services"}[5m]))
+          ) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Error rate tinggi di {{ $labels.service }}"
+          description: "Error rate {{ $value | humanizePercentage }} (threshold 5%)."
+
+      - alert: SlowResponseTimeP99
+        expr: |
+          histogram_quantile(0.99,
+            sum by (service, le) (
+              rate(http_server_requests_seconds_bucket{job="mysawit-spring-services"}[5m])
+            )
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P99 response time lambat di {{ $labels.service }}"
+          description: "P99 latency {{ $value | humanizeDuration }} (threshold 2s)."
+
+  - name: jvm-health
+    rules:
+      - alert: JvmHeapHigh
+        expr: |
+          (
+            sum by (service) (jvm_memory_used_bytes{area="heap", job="mysawit-spring-services"})
+            /
+            sum by (service) (jvm_memory_max_bytes{area="heap", job="mysawit-spring-services"})
+          ) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap > 85% di {{ $labels.service }}"
+
+      - alert: JvmHeapCritical
+        expr: |
+          (
+            sum by (service) (jvm_memory_used_bytes{area="heap", job="mysawit-spring-services"})
+            /
+            sum by (service) (jvm_memory_max_bytes{area="heap", job="mysawit-spring-services"})
+          ) > 0.95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "JVM heap CRITICAL di {{ $labels.service }} — OOM imminent"
+
+  - name: host-resources
+    rules:
+      - alert: HighCpuUsage
+        expr: |
+          100 - (avg(rate(node_cpu_seconds_total{job="backend-node-exporter",mode="idle"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU backend EC2 > 80% selama 10 menit"
+
+      - alert: LowMemory
+        expr: |
+          (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 < 15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory backend EC2 tersisa < 15%"
+
+      - alert: LowDiskSpace
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}) * 100 < 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk backend EC2 tersisa < 20%"
+
+  - name: watchtower
+    rules:
+      - alert: WatchtowerUpdateFailed
+        expr: increase(watchtower_containers_failed_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Watchtower gagal update container"

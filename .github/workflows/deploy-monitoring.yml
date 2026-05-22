@@ -1,0 +1,65 @@
+name: Deploy Monitoring to AWS EC2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'monitoring/**'
+      - '.github/workflows/deploy-monitoring.yml'
+
+jobs:
+  deploy:
+    name: Deploy to Monitoring EC2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.MONITORING_EC2_IP }}
+          username: ${{ secrets.MONITORING_EC2_USER }}
+          key: ${{ secrets.MONITORING_EC2_SSH_KEY }}
+          script: |
+            set -e
+
+            # ── Pull repo terbaru ──────────────────────────
+            REPO_DIR="/home/${{ secrets.MONITORING_EC2_USER }}/monitoring-repo"
+
+            if [ ! -d "$REPO_DIR/.git" ]; then
+              echo "Clone repo pertama kali..."
+              git clone https://github.com/${{ github.repository }}.git "$REPO_DIR"
+            else
+              echo "Pull perubahan terbaru..."
+              cd "$REPO_DIR"
+              git fetch origin
+              git reset --hard origin/main
+            fi
+
+            # ── Salin file monitoring ke working dir ───────
+            MONITORING_DIR="/home/${{ secrets.MONITORING_EC2_USER }}/monitoring"
+            mkdir -p "$MONITORING_DIR"
+            rsync -av --delete \
+              --exclude='.git' \
+              "$REPO_DIR/monitoring/" "$MONITORING_DIR/"
+
+            # ── Tulis .env dari GitHub Secrets ─────────────
+            cat > "$MONITORING_DIR/.env" << 'ENVEOF'
+            GRAFANA_ADMIN_USER=${{ secrets.GRAFANA_ADMIN_USER }}
+            GRAFANA_ADMIN_PASSWORD=${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+            ENVEOF
+
+            # ── Ganti BACKEND_PRIVATE_IP di prometheus.yml ─
+            sed -i "s/BACKEND_PRIVATE_IP/${{ secrets.BACKEND_PRIVATE_IP }}/g" \
+              "$MONITORING_DIR/prometheus.yml"
+
+            # ── Restart stack ──────────────────────────────
+            cd "$MONITORING_DIR"
+            docker compose pull --quiet
+            docker compose up -d --remove-orphans
+
+            echo "Deploy selesai!"
+            docker compose ps
