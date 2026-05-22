@@ -1,0 +1,33 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - prometheus:9090
+
+  # Replace BACKEND_PRIVATE_IP with your backend EC2 private IP, for example 10.0.1.20.
+  # These ports must only be reachable from the monitoring EC2 security group.
+  - job_name: mysawit-spring-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - BACKEND_PRIVATE_IP:8080 # api-gateway
+          - BACKEND_PRIVATE_IP:8081 # auth-service
+          - BACKEND_PRIVATE_IP:8082 # kebun-service
+          - BACKEND_PRIVATE_IP:8083 # panen-service
+          - BACKEND_PRIVATE_IP:8084 # pengiriman-service
+          - BACKEND_PRIVATE_IP:8085 # pembayaran-service
+
+  - job_name: backend-node-exporter
+    static_configs:
+      - targets:
+          - BACKEND_PRIVATE_IP:9100
+
+  - job_name: backend-cadvisor
+    static_configs:
+      - targets:
+          - BACKEND_PRIVATE_IP:8088
+
