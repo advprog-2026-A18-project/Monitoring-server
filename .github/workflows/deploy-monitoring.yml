@@ -44,7 +44,7 @@ jobs:
             mkdir -p "$MONITORING_DIR"
             rsync -av --delete \
               --exclude='.git' \
-              "$REPO_DIR/monitoring/" "$MONITORING_DIR/"
+              "$REPO_DIR/" "$MONITORING_DIR/"
 
             # ── Tulis .env dari GitHub Secrets ─────────────
             cat > "$MONITORING_DIR/.env" << 'ENVEOF'
